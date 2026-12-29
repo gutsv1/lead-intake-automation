@@ -1,0 +1,30 @@
+services:
+  services:
+    image: python:3.12-alpine
+    command: python /app/services.py 0.0.0.0
+    volumes: ["./mock:/app:ro"]
+    ports: ["127.0.0.1:8900:8900"]
+
+  n8n:
+    image: n8nio/n8n:2.50.21
+    depends_on: [services]
+    ports: ["127.0.0.1:5678:5678"]
+    environment:
+      N8N_LISTEN_ADDRESS: "0.0.0.0"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      SERVICES_URL: ${SERVICES_URL:-http://services:8900}
+      LLM_URL: ${LLM_URL:-http://services:8900}
+      LLM_MODEL: ${LLM_MODEL:-stand-in}
+      LLM_API_KEY: ${LLM_API_KEY:-none}
+    volumes:
+      - ./workflows:/demo/workflows:ro
+      - ./demo-credentials.json:/demo/credentials.json:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        n8n import:credentials --input=/demo/credentials.json &&
+        n8n import:workflow --separate --input=/demo/workflows &&
+        n8n publish:workflow --id=leadErrors00001 &&
+        n8n publish:workflow --id=leadIntake00001 &&
+        exec n8n start

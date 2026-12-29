@@ -1,0 +1,21 @@
+name: tests
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install n8n
+        run: |
+          mkdir -p "$RUNNER_TEMP/n8n" && cd "$RUNNER_TEMP/n8n"
+          npm install --no-audit --no-fund n8n@2.50.21
+          npm rebuild sqlite3 isolated-vm
+      - run: pip install pytest
+      - run: N8N_BIN="$RUNNER_TEMP/n8n/node_modules/.bin/n8n" python -m pytest -q
