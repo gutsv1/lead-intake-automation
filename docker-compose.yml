@@ -1,30 +1,56 @@
+# docker compose up
+#   Lead form   http://localhost:8901
+#   Workflow    http://localhost:5678
+#   What arrived at each service   http://localhost:8900/_state
 services:
   services:
     image: python:3.12-alpine
     command: python /app/services.py 0.0.0.0
-    volumes: ["./mock:/app:ro"]
-    ports: ["127.0.0.1:8900:8900"]
+    volumes: ["./mock:/app:ro", "data:/data"]
+    ports: ["127.0.0.1:8900:8900", "127.0.0.1:8901:8901"]
+    environment:
+      DATA_DIR: /data
+      WEBHOOK_URL: http://n8n:5678/webhook/lead
+      LEAD_KEY: ${LEAD_KEY:-demo-key-change-me}
+      SHOW_ACTIVITY: ${SHOW_ACTIVITY:-yes}
 
   n8n:
     image: n8nio/n8n:2.50.21
     depends_on: [services]
     ports: ["127.0.0.1:5678:5678"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
     environment:
       N8N_LISTEN_ADDRESS: "0.0.0.0"
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       N8N_DIAGNOSTICS_ENABLED: "false"
-      SERVICES_URL: ${SERVICES_URL:-http://services:8900}
-      LLM_URL: ${LLM_URL:-http://services:8900}
+      SERVICES_URL: http://services:8900
+      LEAD_KEY: ${LEAD_KEY:-demo-key-change-me}
+      WE_SELL: ${WE_SELL:-online booking software for small businesses}
+      LLM_BASE_URL: ${LLM_BASE_URL:-http://services:8900/v1}
       LLM_MODEL: ${LLM_MODEL:-stand-in}
       LLM_API_KEY: ${LLM_API_KEY:-none}
+      CRM_URL: ${CRM_URL:-http://services:8900}
+      CRM_TOKEN: ${CRM_TOKEN:-none}
+      CHAT_URL: ${CHAT_URL:-http://services:8900/chat}
+      NURTURE_URL: ${NURTURE_URL:-http://services:8900/nurture}
+      NURTURE_TOKEN: ${NURTURE_TOKEN:-none}
+      NURTURE_EVENT: ${NURTURE_EVENT:-enquired}
+      HOT_AT: ${HOT_AT:-80}
+      WARM_AT: ${WARM_AT:-40}
+      BIG_COMPANY: ${BIG_COMPANY:-50}
+      MID_COMPANY: ${MID_COMPANY:-10}
     volumes:
       - ./workflows:/demo/workflows:ro
       - ./demo-credentials.json:/demo/credentials.json:ro
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >
-        n8n import:credentials --input=/demo/credentials.json &&
+        sed "s/demo-key-change-me/$$LEAD_KEY/" /demo/credentials.json > /tmp/credentials.json &&
+        n8n import:credentials --input=/tmp/credentials.json &&
+        rm /tmp/credentials.json &&
         n8n import:workflow --separate --input=/demo/workflows &&
         n8n publish:workflow --id=leadErrors00001 &&
         n8n publish:workflow --id=leadIntake00001 &&
         exec n8n start
+volumes:
+  data:

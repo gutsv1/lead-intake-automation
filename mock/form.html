@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talk to us</title>
+<style>
+  :root { color-scheme: light }
+  * { box-sizing: border-box }
+  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1f2937; background: #f3f4f6 }
+  main { max-width: 980px; margin: 0 auto; padding: 40px 16px; display: grid; gap: 24px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); align-items: start }
+  section { background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; padding: 24px }
+  h1 { font-size: 22px; margin: 0 0 16px } h2 { font-size: 16px; margin: 0 0 4px }
+  label { display: block; margin: 0 0 12px; font-size: 14px; font-weight: 600 }
+  input:not([type=checkbox]), textarea { display: block; width: 100%; margin-top: 4px; padding: 9px 10px; font: inherit; font-weight: 400; border: 1px solid #9ca3af; border-radius: 6px }
+  .check { font-weight: 400 } .hp { position: absolute; left: -9999px }
+  button { padding: 10px 18px; font: inherit; font-weight: 600; color: #fff; background: #1d4ed8; border: 0; border-radius: 6px; cursor: pointer }
+  button:disabled { background: #6b7280 }
+  #reply { margin: 14px 0 0; min-height: 24px } .small { font-size: 14px; color: #6b7280; margin: 0 0 12px }
+  dl { margin: 0; font-size: 14px } dt { font-weight: 600; margin-top: 12px } dd { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere }
+</style>
+<main>
+  <section>
+    <h1>Talk to us</h1>
+    <form id="form">
+      <label>Name <input name="name" required maxlength="100" autocomplete="name"></label>
+      <label>Work email <input name="email" type="email" required maxlength="200" autocomplete="email"></label>
+      <label>Company <input name="company" maxlength="100" autocomplete="organization"></label>
+      <label>Number of employees <input name="employees" type="number" min="1"></label>
+      <label>How can we help? <textarea name="message" rows="4" required maxlength="2000"></textarea></label>
+      <label class="check"><input name="consent" type="checkbox"> Send me tips by email</label>
+      <label class="hp" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+      <button>Send</button>
+      <p id="reply" role="status"></p>
+    </form>
+  </section>
+  <section id="activity" hidden>
+    <h2>What the workflow did</h2>
+    <p class="small">Demo view. Visitors would not see this.</p>
+    <dl id="steps"><dd>Send the form to see it.</dd></dl>
+  </section>
+</main>
+<script>
+  const demo = "{{activity}}" === "yes", form = document.getElementById("form"), reply = document.getElementById("reply");
+  document.getElementById("activity").hidden = !demo;
+  const thanks = "Thanks. We have your message and will get back to you.";
+  const text = { created: thanks, updated: thanks, queued: thanks, duplicate: "We already have this message, thank you." };
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = form.querySelector("button"), lead = Object.fromEntries(new FormData(form));
+    lead.consent = form.consent.checked;
+    button.disabled = true; reply.textContent = "Sending...";
+    let body = {};
+    try { body = await (await fetch("/enquiry", { method: "POST", body: JSON.stringify(lead) })).json(); } catch (e) { /* shown below */ }
+    reply.textContent = text[body.status] || (body.status === "rejected" ? "Please check: " + body.errors.join(", ")
+      : "That did not go through. Please try again in a minute.");
+    button.disabled = false;
+    if (demo && body.status) show(body);
+  });
+  async function show(body) {
+    const seen = await (await fetch("/activity")).json(), log = seen.log[0] || {}, steps = document.getElementById("steps");
+    const rows = [["Outcome", body.status === "queued" ? "CRM was down. Lead saved, team told." : body.status]];
+    if (log.tier && (body.status === "created" || body.status === "updated")) {
+      rows.push(["Intent", `${log.intent} (picked by ${log.classifiedBy === "model" ? "the model" : "keyword rules"})`], ["Score", `${log.score}, ${log.tier}`]);
+      if (seen.contact) rows.push(["CRM record", Object.entries(seen.contact).filter(([, v]) => v).map(([k, v]) => `${k}: ${v}`).join("\n")]);
+      rows.push(["Next step", log.followUpFailed ? "The follow-up failed. It is marked in the log."
+        : log.next === "alert" ? (seen.chat[0] ? "Message to sales:\n" + seen.chat[0].text : "Sales was messaged")
+        : log.next === "nurture" ? "Added to the nurture list" : "Recorded only"]);
+    }
+    steps.replaceChildren(...rows.flatMap(([title, value]) => {
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = title; dd.textContent = value; return [dt, dd];
+    }));
+  }
+</script>
+</html>

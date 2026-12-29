@@ -1,53 +1,84 @@
 # Lead intake automation (n8n)
 
 A website form posts an enquiry. The workflow checks it, looks for the contact in the CRM, asks a
-model what the person wants, scores the lead, and routes it: sales alert, nurture list, or just a
-record. It replaces doing those steps by hand for each form email.
-
-This is a demo project. The CRM, chat, nurture list and model are **stand-ins** that run locally
-(`mock/services.py`), and every name in it is made up.
+model what the person wants, scores the lead, saves it, and then alerts sales, adds the person to the
+nurture list, or just keeps the record. It replaces doing those steps by hand for each form email.
 
 ![The workflow in n8n](docs/workflow.png)
 
-## What happens when things go wrong
+This is a demo project and every name in it is made up. It starts with **local stand-ins** for the CRM,
+chat, nurture list and model, so it runs with no accounts.
 
-Every row is an end-to-end test that runs real n8n against the stand-ins.
-
-| Problem | What the workflow does |
-|---|---|
-| Missing or bad fields | Replies 400, logs it, never calls the CRM |
-| Caller without the key | Replies 403, nothing runs |
-| Same person submits twice | Updates the contact, no second record or alert |
-| CRM fails for a moment | Tries up to 3 times |
-| CRM stays down | Saves the lead to a dead-letter store, alerts the team, replies 202. `scripts/replay.py` sends it again later |
-| Model is down, or replies with something unusable | Falls back to keyword rules and logs which one was used |
-| Message tries to instruct the model | The model can only pick one of three intents. The score is plain arithmetic |
-| Chat is down | The lead is still saved and the log marks the follow-up as failed |
-| Something nothing else catches | The caller gets a 500 and a second workflow raises an alert |
-
-## Run it
+## Try it
 
 ```bash
 docker compose up
 ```
 
-Then send a lead:
+Open http://localhost:8901, send the form, and see what the workflow did with it:
+
+![The lead form and what the workflow did](docs/form.png)
+
+This picture was made with a real model connected. The workflow itself is at http://localhost:5678 (n8n
+asks you to create a local login first). http://localhost:8900/_state shows everything that arrived at each service.
+
+Your own form or tool can post straight to the workflow:
 
 ```bash
-curl -X POST http://127.0.0.1:5678/webhook/lead \
+curl -X POST http://localhost:5678/webhook/lead \
   -H 'X-Lead-Key: demo-key-change-me' -H 'Content-Type: application/json' \
-  -d '{"email":"sam@northwind.example","name":"Sam","company":"Northwind","employees":80,"message":"Can we get a demo and pricing?"}'
+  -d '{"email":"sam@northwind.example","name":"Sam","company":"Northwind","employees":80,"message":"Can we get a demo and pricing?","consent":true}'
 ```
 
-`http://127.0.0.1:8900/_state` shows what reached each service.
+## Connect your own tools
 
-## Test it
+Copy `.env.example` to `.env`, fill in what you use, and run `docker compose up` again. Anything left empty stays a stand-in.
 
-Needs n8n 2.50.21 (Node 24) and pytest, with ports 8900 and 5699 free:
+| Tool | Settings |
+|---|---|
+| Model | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`. Any OpenAI-style API, including a local model in Ollama. `WE_SELL` tells it what you sell |
+| HubSpot | `CRM_URL=https://api.hubapi.com` and `CRM_TOKEN`, a private app token that can read and write contacts and their properties. Then run `CRM_TOKEN=... python scripts/setup_hubspot.py` once to add the five lead fields |
+| Slack | `CHAT_URL`, an incoming webhook address |
+| Nurture list | `NURTURE_URL`, `NURTURE_TOKEN`, `NURTURE_EVENT`. Any address that takes JSON |
+| Scoring | `HOT_AT`, `WARM_AT`, `BIG_COMPANY`, `MID_COMPANY` |
 
-```bash
-N8N_BIN=/path/to/n8n python -m pytest -q
-```
+**What has been run for real:** n8n, a language model (below), and the nurture step into a running lifecycle email app.
+**What has not:** a live HubSpot or Slack account. The CRM stand-in uses the addresses and JSON from HubSpot's
+API docs (version 2026-03), and refuses a missing token, an unknown field or a second contact with the same email.
+
+## How well does it sort enquiries?
+
+`evals/` has 61 labelled enquiries. 41 were used while writing the prompt. The other 20 were written before the final prompt and
+run once with it, through the whole workflow, with a small open model (Qwen3 4B) on a CPU.
+
+| 20 enquiries it was not tuned on | Right | Buyers missed (of 7) |
+|---|---|---|
+| Keyword rules | 8 | 7 |
+| Model | 17 | 2 |
+
+The two missed buyers were "What's the damage for a studio with 6 instructors?" and "Do you give a discount if we pay for
+the year?". Both were filed as questions. It also took one sales pitch for a buyer. Run it on your own model with
+`python evals/run.py test`.
+
+## What happens when things go wrong
+
+Every row is covered by an end-to-end test that runs real n8n against the stand-ins.
+
+| Problem | What the workflow does |
+|---|---|
+| Missing or bad fields | Replies 400, logs it, never calls the CRM |
+| Caller without the key | Replies 403, nothing runs |
+| Same enquiry sent twice | Does nothing the second time |
+| Known contact, new enquiry | Updates the contact, scores it again and routes it. An empty box never wipes the company name |
+| CRM search does not show a new contact yet | The CRM refuses the second contact, and the workflow updates the first one |
+| CRM fails for a moment | Tries up to 3 times |
+| CRM stays down | Saves the lead to a dead-letter store on disk, alerts the team, replies 202. `scripts/replay.py` sends it again later and removes it once accepted |
+| Model is down, or replies with something unusable | Falls back to keyword rules and logs which one was used |
+| Message tries to instruct the model | The model can only pick one of three intents and write a one-line summary. The score is plain arithmetic |
+| Message or name tries to ping a Slack channel or hide a link | It is shown as plain text. A summary with a link in it is dropped |
+| Person did not ask for emails | Never added to the nurture list |
+| Chat or nurture list is down | The lead is still saved and the log marks the follow-up as failed |
+| Something nothing else catches | The caller gets a 500 and a second workflow raises an alert |
 
 ## Scoring
 
@@ -57,18 +88,21 @@ N8N_BIN=/path/to/n8n python -m pytest -q
 | Company email address (not a free mail service) | 20 |
 | 50+ employees / 10 to 49 | 30 / 15 |
 
-80 or more is hot, 40 or more is warm, the rest is cold.
+80 or more is hot and goes to sales. 40 or more is warm and goes to the nurture list, with consent. The rest is only recorded.
 
-## Using a real model or real services
+## Test it
 
-`LLM_URL`, `LLM_MODEL` and `LLM_API_KEY` point the classify step at any OpenAI-compatible chat API.
-**That path has not been run against a live model yet.** For a real CRM or chat tool, the matching
-HTTP nodes need that service's address, fields and credentials.
+Needs n8n 2.50.21 (Node 24) and pytest, with ports 8900, 8901 and 5699 free:
+
+```bash
+N8N_BIN=/path/to/n8n python -m pytest -q
+```
 
 ## Known limits
 
-- Two identical submissions arriving at the same instant could both create a contact. So could a retry after the CRM saved a record but its reply was lost. A unique key on email in the CRM is the fix.
-- The dead-letter store is one of the stand-ins and keeps data in memory.
-- One shared header key protects the webhook. No OAuth is used here.
-- `demo-credentials.json` holds a placeholder key on purpose. Change it before exposing anything.
+- Two identical enquiries arriving at the same instant make one contact, but sales can be alerted twice.
+- The lead fields describe the latest enquiry, so a hot lead who later asks a support question gets a lower score.
+- The outcome log and dead letters go to one JSON file in a Docker volume. That suits a demo or a small site. Use a database for more.
+- One shared header key protects the webhook. Set your own `LEAD_KEY` in `.env`. The form keeps it on the server.
+- Before real visitors use the form, set `SHOW_ACTIVITY=no` and put HTTPS and a rate limit in front of port 8901. Keep port 8900 private, because it has no login.
 - n8n is allowed to read environment variables in expressions (`N8N_BLOCK_ENV_ACCESS_IN_NODE=false`). On a shared instance, use n8n variables or credentials instead.

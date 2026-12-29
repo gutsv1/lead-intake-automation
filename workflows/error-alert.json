@@ -24,7 +24,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.SERVICES_URL }}/chat",
+        "url": "={{ $env.CHAT_URL }}",
         "options": {
           "timeout": 5000
         },
