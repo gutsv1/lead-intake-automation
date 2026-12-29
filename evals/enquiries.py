@@ -1,6 +1,7 @@
 """Labelled enquiries for a company that sells online booking software to small businesses. All made up.
 
-PRACTICE was used while writing the prompt. TEST was written before the final prompt and run once with it.
+PRACTICE was used while writing the prompt. TEST was written before the last two prompt changes, first run after
+the last one, and never used to change it.
 """
 PRACTICE = [
     ("Can you send me pricing for 12 staff?", "buy"),

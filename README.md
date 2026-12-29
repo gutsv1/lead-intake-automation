@@ -48,8 +48,9 @@ API docs (version 2026-03), and refuses a missing token, an unknown field or a s
 
 ## How well does it sort enquiries?
 
-`evals/` has 61 labelled enquiries. 41 were used while writing the prompt. The other 20 were written before the final prompt and
-run once with it, through the whole workflow, with a small open model (Qwen3 4B) on a CPU.
+`evals/` has 61 labelled enquiries, sent through the whole workflow to a small open model (Qwen3 4B) on a CPU.
+41 are practice: the instructions to the model were changed after looking at them. The other 20 were written before the last two changes to
+those instructions. They were first run after the last change, and nothing was changed because of them.
 
 | 20 enquiries it was not tuned on | Right | Buyers missed (of 7) |
 |---|---|---|
@@ -57,8 +58,8 @@ run once with it, through the whole workflow, with a small open model (Qwen3 4B)
 | Model | 17 | 2 |
 
 The two missed buyers were "What's the damage for a studio with 6 instructors?" and "Do you give a discount if we pay for
-the year?". Both were filed as questions. It also took one sales pitch for a buyer. Run it on your own model with
-`python evals/run.py test`.
+the year?". Both were filed as questions. It also took one sales pitch for a buyer. Every enquiry and
+answer is saved in [`evals/`](evals), from a second run that gave the same 17. Try your own model with `LLM_MODEL=... python evals/run.py test`.
 
 ## What happens when things go wrong
 
